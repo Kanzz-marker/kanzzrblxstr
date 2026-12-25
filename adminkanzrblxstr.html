@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Admin Chat - Kanzz Store</title>
+<style>
+.bubble { max-width: 80%; padding: 8px 12px; border-radius: 12px; background: #e5e7eb; color: #111; white-space: pre-wrap; overflow-wrap: anywhere; align-self: flex-start; }
+.bubble.mine { background: #2563eb; color: #fff; align-self: flex-end; }
+.msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.send { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #ddd; }
+.send input { flex: 1; min-width: 0; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; }
+button.kc { padding: 10px 14px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 700; cursor: pointer; }
+[hidden] { display: none !important; }
+body { margin: 0; font-family: system-ui, sans-serif; height: 100dvh; display: flex; flex-direction: column; background: #fff; color: #111; }
+.send { margin-bottom: 72px; }
+header { display: flex; justify-content: space-between; padding: 10px; border-bottom: 1px solid #ddd; }
+main { flex: 1; min-height: 0; display: flex; }
+#list { width: 35%; overflow-y: auto; border-right: 1px solid #ddd; }
+#list button { display: block; width: 100%; text-align: left; padding: 10px; border: 0; border-bottom: 1px solid #eee; background: none; color: #111; cursor: pointer; overflow-wrap: anywhere; }
+#list button.on { background: #dbeafe; }
+section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+</style></head><body>
+<header><strong id="who">Admin Kanzz Store</strong><span><button class="kc" id="in">Login Google</button> <button class="kc" id="out" hidden>Logout</button></span></header>
+<main id="app" hidden><div id="list"></div><section><div class="msgs" id="msgs">Pilih chat di kiri.</div>
+<form class="send" id="form" hidden><input id="text" maxlength="2000" placeholder="Balas..." autocomplete="off"><button class="kc">Kirim</button></form></section></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey: "AIzaSyDLh1nECRcSxqSXJejrks7QRPby9hcOGik",
+  authDomain: "kanzz-393ad.firebaseapp.com",
+  projectId: "kanzz-393ad",
+  storageBucket: "kanzz-393ad.firebasestorage.app",
+  messagingSenderId: "352208031567",
+  appId: "1:352208031567:web:d94984fbdc5923a0597f3a"
+});
+const auth = firebase.auth(), db = firebase.firestore();
+const stamp = () => firebase.firestore.FieldValue.serverTimestamp();
+const login = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
+  .catch(e => alert('Login gagal: ' + e.code));
+function addBubble(box, text, mine) {
+  const d = document.createElement('div');
+  d.className = 'bubble' + (mine ? ' mine' : '');
+  d.textContent = text;
+  box.appendChild(d);
+}
+
+const ADMIN = 'tugasnizam63@gmail.com';
+const $ = id => document.getElementById(id);
+let current = null, stopList = null, stopMsgs = null;
+
+function openChat(id, button) {
+  current = id;
+  document.querySelectorAll('#list button').forEach(b => b.classList.toggle('on', b === button));
+  if (stopMsgs) stopMsgs();
+  $('form').hidden = false;
+  stopMsgs = db.collection('chats').doc(id).collection('messages').orderBy('createdAt').onSnapshot(snap => {
+    $('msgs').textContent = '';
+    snap.forEach(d => addBubble($('msgs'), d.data().text, d.data().from !== id));
+    $('msgs').scrollTop = $('msgs').scrollHeight;
+  });
+}
+
+auth.onAuthStateChanged(u => {
+  if (u && u.email !== ADMIN) { alert('Akun ini bukan admin.'); auth.signOut(); return; }
+  $('in').hidden = !!u; $('out').hidden = !u; $('app').hidden = !u;
+  if (stopList) stopList();
+  if (stopMsgs) stopMsgs();
+  stopList = stopMsgs = current = null;
+  $('list').textContent = ''; $('msgs').textContent = 'Pilih chat di kiri.'; $('form').hidden = true;
+  if (!u) return;
+  stopList = db.collection('chats').orderBy('updatedAt', 'desc').onSnapshot(snap => {
+    $('list').textContent = '';
+    snap.forEach(d => {
+      const b = document.createElement('button');
+      const c = d.data();
+      b.textContent = (c.name || c.email) + ': ' + c.lastMessage;
+      b.className = d.id === current ? 'on' : '';
+      b.onclick = () => openChat(d.id, b);
+      $('list').appendChild(b);
+    });
+  }, e => alert('Gagal memuat chat: ' + e.code));
+});
+
+$('in').onclick = login;
+$('out').onclick = () => auth.signOut();
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text || !current) return;
+  $('text').value = '';
+  const chat = db.collection('chats').doc(current);
+  try {
+    await chat.collection('messages').add({ text, from: auth.currentUser.uid, createdAt: stamp() });
+    await chat.update({ lastMessage: text.slice(0, 80), updatedAt: stamp() });
+  } catch (err) { alert('Gagal mengirim: ' + err.code); }
+};
+</script></body></html>
